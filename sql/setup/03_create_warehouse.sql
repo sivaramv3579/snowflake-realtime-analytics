@@ -1,0 +1,8 @@
+-- Create warehouse
+CREATE WAREHOUSE IF NOT EXISTS COMPUTE_WH
+  WAREHOUSE_SIZE = 'XSMALL'
+  AUTO_SUSPEND = 5
+  AUTO_RESUME = TRUE
+  COMMENT = 'Development warehouse';
+
+
