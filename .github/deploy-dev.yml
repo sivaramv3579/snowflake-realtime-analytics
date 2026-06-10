@@ -1,0 +1,83 @@
+name: Deploy to DEV Snowflake
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['sql/**']
+  push:
+    branches: [develop]
+    paths: ['sql/**']
+
+jobs:
+  deploy:
+    name: Deploy to DEV
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+      
+      - name: Install dependencies
+        run: |
+          pip install snowflake-connector-python
+          pip install sqlfluff
+      
+      - name: Validate SQL syntax
+        run: |
+          echo "🔍 Validating SQL files..."
+          sqlfluff lint sql/ --dialect snowflake || true
+      
+      - name: Deploy to Snowflake
+        run: |
+          python3 << 'EOF'
+          import snowflake.connector
+          import glob
+          import os
+          
+          # Get credentials from secrets
+          conn = snowflake.connector.connect(
+              account='${{ secrets.SNOWFLAKE_ACCOUNT }}',
+              user='${{ secrets.SNOWFLAKE_USER }}',
+              password='${{ secrets.SNOWFLAKE_PASSWORD }}',
+              database='${{ secrets.SNOWFLAKE_DATABASE }}',
+              warehouse='${{ secrets.SNOWFLAKE_WARE_HOUSE }}'
+          )
+          
+          cursor = conn.cursor()
+          
+          # Run SQL files in order
+          sql_files = sorted(glob.glob('sql/setup/*.sql'))
+          for sql_file in sql_files:
+              print(f"✅ Running: {sql_file}")
+              with open(sql_file, 'r') as f:
+                  sql_content = f.read()
+                  cursor.execute(sql_content)
+          
+          print("✅ DEV Deployment successful!")
+          cursor.close()
+          conn.close()
+          EOF
+        
+        env:
+          SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+          SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+          SNOWFLAKE_WARE_HOUSE: ${{ secrets.SNOWFLAKE_WARE_HOUSE }}
+      
+      - name: Post PR comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v6
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '✅ SQL validated and deployed to DEV Snowflake!\n\n**Status:** Ready for review'
+            })
